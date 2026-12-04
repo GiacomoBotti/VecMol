@@ -11,19 +11,27 @@ from .styles import atom_radius, atom_color, get_style
 # Conversion from graphical angstrom units to SVG user units.
 SVG_SCALE = 100.0
 
-
 def drawing_bounds(symbols, projected, style):
     """Calculate the graphical boundaries of the molecule."""
-    radii = np.array([
-        atom_radius(symbol) for symbol in symbols
-    ])
+    if style.draw_atoms:
+        radii = np.array([
+            atom_radius(symbol) for symbol in symbols
+        ])
+
+        extents = np.column_stack((radii, radii))
+
+    else:
+        extents = np.array([
+            label_extent(symbol, style)
+            for symbol in symbols
+        ])
 
     padding = style.margin + 0.5 * style.atom_outline_width
 
-    xmin = np.min(projected[:, 0] - radii) - padding
-    xmax = np.max(projected[:, 0] + radii) + padding
-    ymin = np.min(projected[:, 1] - radii) - padding
-    ymax = np.max(projected[:, 1] + radii) + padding
+    xmin = np.min(projected[:, 0] - extents[:, 0]) - padding
+    xmax = np.max(projected[:, 0] + extents[:, 0]) + padding
+    ymin = np.min(projected[:, 1] - extents[:, 1]) - padding
+    ymax = np.max(projected[:, 1] + extents[:, 1]) + padding
 
     return xmin, xmax, ymin, ymax
 
@@ -122,7 +130,6 @@ def draw_atom(drawing, symbol, position, index, style):
 
     drawing.add(group)
 
-
 def render_svg(
     filename,
     symbols,
@@ -133,11 +140,6 @@ def render_svg(
 ):
     """Render a projected molecular geometry as an editable SVG."""
     style = get_style(style_name)
-
-    if style.multiple_bonds:
-        raise NotImplementedError(
-            "Chemical sketch rendering is not implemented yet."
-        )
 
     natoms = len(symbols)
 
@@ -159,6 +161,7 @@ def render_svg(
     if not np.all(np.isfinite(depth)):
         raise ValueError("Non-finite atomic depths.")
 
+    # Calculate drawing dimensions.
     bounds = drawing_bounds(symbols, projected, style)
 
     xmin, xmax, ymin, ymax = bounds
@@ -166,8 +169,10 @@ def render_svg(
     width = (xmax - xmin) * SVG_SCALE
     height = (ymax - ymin) * SVG_SCALE
 
+    # Transform Cartesian coordinates into SVG coordinates.
     coordinates = svg_coordinates(projected, bounds)
 
+    # Initialize the SVG drawing.
     drawing = svgwrite.Drawing(
         filename=str(filename),
         size=(f"{width}px", f"{height}px"),
@@ -176,9 +181,18 @@ def render_svg(
 
     drawing.viewbox(0, 0, width, height)
 
-    # Draw all bonds before the atoms.
+    # Draw molecular bonds.
     for bond in bonds:
-        draw_bond(drawing, symbols, coordinates, bond, style)
+
+        if style.multiple_bonds:
+            draw_sketch_bond(
+                drawing, symbols, coordinates, bond, style
+            )
+
+        else:
+            draw_bond(
+                drawing, symbols, coordinates, bond, style
+            )
 
     # Draw atoms from back to front.
     for i in np.argsort(depth, kind="stable"):
@@ -193,3 +207,148 @@ def render_svg(
     drawing.save()
 
     return Path(filename)
+
+def label_extent(symbol, style):
+    """Estimate the half-width and half-height of an atomic label."""
+    font_size = style.font_size
+
+    if symbol == "H":
+        font_size *= style.hydrogen_font_scale
+
+    half_width = 0.35 * font_size * len(symbol)
+    half_height = 0.50 * font_size
+
+    return np.array([half_width, half_height])
+
+def clip_bond(start, end, extent_start, extent_end):
+    """Clip a bond against rectangular atomic label boundaries."""
+    start = np.asarray(start, dtype=float)
+    end = np.asarray(end, dtype=float)
+
+    direction = end - start
+    length = np.linalg.norm(direction)
+
+    if length < 1e-12:
+        return None
+
+    direction /= length
+
+    def boundary_distance(extent):
+        distances = [
+            extent[k] / abs(direction[k])
+            for k in range(2)
+            if abs(direction[k]) > 1e-12
+        ]
+
+        return min(distances)
+
+    d1 = boundary_distance(extent_start)
+    d2 = boundary_distance(extent_end)
+
+    if d1 + d2 >= length:
+        return None
+
+    return (
+        start + d1 * direction,
+        end - d2 * direction,
+    )
+
+def bond_offsets(order, separation):
+    """Return perpendicular offsets for multiple bonds."""
+    if order == "2":
+        return [-0.5 * separation, 0.5 * separation]
+
+    if order == "3":
+        return [-separation, 0.0, separation]
+
+    if order == "aromatic":
+        return [-0.5 * separation, 0.5 * separation]
+
+    return [0.0]
+
+def draw_sketch_bond(drawing, symbols, coordinates, bond, style):
+    """Draw a chemical bond between atomic symbols."""
+    i, j, order = bond
+
+    start = coordinates[i]
+    end = coordinates[j]
+
+    direction = end - start
+    length = np.linalg.norm(direction)
+
+    if length < 1e-12:
+        return
+
+    direction /= length
+
+    normal = np.array([
+        -direction[1],
+        direction[0],
+    ])
+
+    extent_start = label_extent(symbols[i], style)
+    extent_end = label_extent(symbols[j], style)
+
+    # Leave a small gap between bonds and atomic symbols.
+    padding = 0.025
+
+    extent_start = (extent_start + padding) * SVG_SCALE
+    extent_end = (extent_end + padding) * SVG_SCALE
+
+    offsets = bond_offsets(
+        order,
+        style.bond_separation * SVG_SCALE,
+    )
+
+    # Conservative clearance for parallel bond lines.
+    clearance = max(abs(offset) for offset in offsets)
+
+    clipped = clip_bond(
+        start,
+        end,
+        extent_start + clearance,
+        extent_end + clearance,
+    )
+
+    if clipped is None:
+        return
+
+    start, end = clipped
+
+    group = drawing.g(
+        id=f"bond-{i + 1}-{j + 1}"
+    )
+
+    for k, offset in enumerate(offsets):
+
+        displacement = offset * normal
+
+        attributes = {
+            "stroke": style.bond_color,
+            "stroke_width": style.bond_width * SVG_SCALE,
+            "stroke_linecap": "round",
+        }
+
+        if order == "dashed" or (
+            order == "aromatic" and k == 1
+        ):
+            attributes["stroke_dasharray"] = [
+                style.dash_length * SVG_SCALE,
+                style.dash_gap * SVG_SCALE,
+            ]
+
+        elif order == "dotted":
+            attributes["stroke_dasharray"] = [
+                style.dot_length * SVG_SCALE,
+                style.dot_gap * SVG_SCALE,
+            ]
+
+        line = drawing.line(
+            start=tuple(start + displacement),
+            end=tuple(end + displacement),
+            **attributes,
+        )
+
+        group.add(line)
+
+    drawing.add(group)

@@ -9,6 +9,7 @@ from vecmol.connectivity import (
     read_connectivity,
     write_connectivity,
     get_connectivity,
+    determine_bond_orders,
 )
 
 
@@ -169,3 +170,159 @@ def test_explicit_connectivity_priority(tmp_path):
     assert get_connectivity(
         symbols, coordinates, filename
     ) == [(0, 1, "dashed")]
+
+def test_water_bond_orders():
+    symbols = ["O", "H", "H"]
+
+    bonds = [
+        (0, 1, "1"),
+        (0, 2, "1"),
+    ]
+
+    assert determine_bond_orders(symbols, bonds) == bonds
+
+def test_methane_bond_orders():
+    symbols = ["C", "H", "H", "H", "H"]
+
+    bonds = [
+        (0, 1, "1"),
+        (0, 2, "1"),
+        (0, 3, "1"),
+        (0, 4, "1"),
+    ]
+
+    assert determine_bond_orders(symbols, bonds) == bonds
+
+def test_ethylene_bond_orders():
+    symbols = ["C", "C", "H", "H", "H", "H"]
+
+    bonds = [
+        (0, 1, "1"),
+        (0, 2, "1"),
+        (0, 3, "1"),
+        (1, 4, "1"),
+        (1, 5, "1"),
+    ]
+
+    expected = [
+        (0, 1, "2"),
+        (0, 2, "1"),
+        (0, 3, "1"),
+        (1, 4, "1"),
+        (1, 5, "1"),
+    ]
+
+    assert determine_bond_orders(symbols, bonds) == expected
+
+def test_acetylene_bond_orders():
+    symbols = ["C", "C", "H", "H"]
+
+    bonds = [
+        (0, 1, "1"),
+        (0, 2, "1"),
+        (1, 3, "1"),
+    ]
+
+    expected = [
+        (0, 1, "3"),
+        (0, 2, "1"),
+        (1, 3, "1"),
+    ]
+
+    assert determine_bond_orders(symbols, bonds) == expected
+
+def test_carbon_dioxide_bond_orders():
+    symbols = ["O", "C", "O"]
+
+    bonds = [
+        (0, 1, "1"),
+        (1, 2, "1"),
+    ]
+
+    expected = [
+        (0, 1, "2"),
+        (1, 2, "2"),
+    ]
+
+    assert determine_bond_orders(symbols, bonds) == expected
+
+def test_benzene_bond_orders():
+    symbols = ["C"] * 6 + ["H"] * 6
+
+    bonds = [
+        (0, 1, "1"),
+        (1, 2, "1"),
+        (2, 3, "1"),
+        (3, 4, "1"),
+        (4, 5, "1"),
+        (0, 5, "1"),
+    ]
+
+    bonds += [
+        (i, i + 6, "1")
+        for i in range(6)
+    ]
+
+    expected = [
+        (i, j, "aromatic" if j < 6 else "1")
+        for i, j, order in bonds
+    ]
+
+    assert determine_bond_orders(
+        symbols, bonds
+    ) == sorted(expected)
+
+def test_ammonium_bond_orders():
+    symbols = ["N", "H", "H", "H", "H"]
+
+    bonds = [
+        (0, 1, "1"),
+        (0, 2, "1"),
+        (0, 3, "1"),
+        (0, 4, "1"),
+    ]
+
+    assert determine_bond_orders(
+        symbols,
+        bonds,
+        charge=1,
+    ) == bonds
+
+def test_bond_order_failure():
+    symbols = ["N", "H", "H", "H", "H"]
+
+    bonds = [
+        (0, 1, "1"),
+        (0, 2, "1"),
+        (0, 3, "1"),
+        (0, 4, "1"),
+    ]
+
+    with pytest.warns(RuntimeWarning):
+        result = determine_bond_orders(
+            symbols,
+            bonds,
+            charge=0,
+        )
+
+    assert result == bonds
+
+def test_explicit_bond_order_priority(tmp_path):
+    symbols = ["C", "C"]
+
+    coordinates = np.array([
+        [0.0, 0.0, 0.0],
+        [1.34, 0.0, 0.0],
+    ])
+
+    filename = tmp_path / "molecule.bonds"
+    filename.write_text("1 2 dashed\n")
+
+    result = get_connectivity(
+        symbols,
+        coordinates,
+        filename=filename,
+        bond_orders=True,
+    )
+
+    assert result == [(0, 1, "dashed")]

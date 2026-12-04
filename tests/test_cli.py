@@ -79,6 +79,7 @@ def test_all_styles(tmp_path, water_xyz):
 
     assert (tmp_path / "water_flat.svg").exists()
     assert (tmp_path / "water_ball-stick.svg").exists()
+    assert (tmp_path / "water_sketch.svg").exists()
 
 
 def test_write_connectivity(tmp_path, water_xyz):
@@ -152,7 +153,6 @@ def test_rotation(tmp_path, water_xyz):
     assert bounds1[2] == pytest.approx(bounds2[3])
     assert bounds1[3] == pytest.approx(bounds2[2])
 
-
 def test_invalid_style():
     with pytest.raises(SystemExit):
         parse_arguments([
@@ -176,3 +176,49 @@ def test_relative_svg_output(water_xyz):
     ])
 
     assert (water_xyz.parent / "figure.svg").exists()
+
+def test_charge_argument():
+    args = parse_arguments([
+        "molecule.xyz",
+        "--charge", "-1",
+    ])
+
+    assert args.charge == -1
+
+def test_automatic_bond_orders(tmp_path):
+    filename = tmp_path / "ethylene.xyz"
+
+    filename.write_text(
+        "6\n"
+        "Ethylene\n"
+        "C -0.6700  0.0000  0.0000\n"
+        "C  0.6700  0.0000  0.0000\n"
+        "H -1.2300  0.9300  0.0000\n"
+        "H -1.2300 -0.9300  0.0000\n"
+        "H  1.2300  0.9300  0.0000\n"
+        "H  1.2300 -0.9300  0.0000\n"
+    )
+
+    main([
+        str(filename),
+        "--style", "sketch",
+        "--write-connect", "ethylene.bonds",
+    ])
+
+    root = ET.parse(
+        filename.with_suffix(".svg")
+    ).getroot()
+
+    lines = root.findall(".//svg:line", NS)
+
+    # Four C-H bonds and two lines for the C=C bond.
+    assert len(lines) == 6
+
+    records = [
+        line.split()
+        for line in filename.with_suffix(".bonds")
+        .read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+
+    assert ["1", "2", "2"] in records

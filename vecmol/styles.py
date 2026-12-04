@@ -102,7 +102,6 @@ FLAT = Style(
     multiple_bonds=False,
 )
 
-
 SKETCH = Style(
     name="sketch",
     draw_atoms=False,
@@ -110,7 +109,10 @@ SKETCH = Style(
     element_colors=False,
     multiple_bonds=True,
     bond_width=0.025,
+    hydrogen_bond_width=0.025,
     font_size=0.300,
+    hydrogen_font_scale=1.0,
+    bond_separation=0.075,
 )
 
 

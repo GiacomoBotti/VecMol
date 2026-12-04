@@ -10,6 +10,9 @@ from vecmol.render import (
     drawing_bounds,
     svg_coordinates,
     render_svg,
+    label_extent,
+    clip_bond,
+    bond_offsets,
 )
 
 from vecmol.styles import get_style
@@ -206,13 +209,6 @@ def test_multiple_bonds_suppressed(tmp_path):
 
     assert len(root.findall(".//svg:line", NS)) == 1
 
-
-def test_sketch_not_implemented(tmp_path, water):
-    filename = tmp_path / "water.svg"
-
-    with pytest.raises(NotImplementedError):
-        render_svg(filename, *water, style_name="sketch")
-
 def test_ball_stick_outlines(tmp_path, water):
     filename = tmp_path / "water.svg"
 
@@ -237,3 +233,126 @@ def test_hydrogen_bond_width(tmp_path, water):
 
     for line in lines:
         assert float(line.attrib["stroke-width"]) == pytest.approx(3.5)
+
+def test_horizontal_bond_clipping():
+    clipped = clip_bond(
+        [0.0, 0.0],
+        [2.0, 0.0],
+        [0.2, 0.3],
+        [0.4, 0.3],
+    )
+
+    np.testing.assert_allclose(
+        clipped,
+        [[0.2, 0.0], [1.6, 0.0]],
+    )
+
+
+def test_vertical_bond_clipping():
+    clipped = clip_bond(
+        [0.0, 0.0],
+        [0.0, 2.0],
+        [0.2, 0.3],
+        [0.4, 0.5],
+    )
+
+    np.testing.assert_allclose(
+        clipped,
+        [[0.0, 0.3], [0.0, 1.5]],
+    )
+
+
+def test_diagonal_bond_clipping():
+    clipped = clip_bond(
+        [0.0, 0.0],
+        [2.0, 2.0],
+        [0.2, 0.3],
+        [0.2, 0.3],
+    )
+
+    np.testing.assert_allclose(
+        clipped,
+        [[0.2, 0.2], [1.8, 1.8]],
+    )
+
+
+def test_overlapping_labels():
+    clipped = clip_bond(
+        [0.0, 0.0],
+        [0.1, 0.0],
+        [0.2, 0.3],
+        [0.2, 0.3],
+    )
+
+    assert clipped is None
+
+@pytest.mark.parametrize(
+    "order, expected",
+    [
+        ("1", [0.0]),
+        ("2", [-0.05, 0.05]),
+        ("3", [-0.10, 0.0, 0.10]),
+        ("aromatic", [-0.05, 0.05]),
+    ]
+)
+def test_bond_offsets(order, expected):
+    np.testing.assert_allclose(
+        bond_offsets(order, 0.10),
+        expected,
+    )
+
+def test_sketch_render(tmp_path, water):
+    filename = tmp_path / "water.svg"
+
+    render_svg(filename, *water, style_name="sketch")
+
+    root = ET.parse(filename).getroot()
+
+    assert len(root.findall(".//svg:circle", NS)) == 0
+    assert len(root.findall(".//svg:text", NS)) == 3
+    assert len(root.findall(".//svg:line", NS)) == 2
+
+@pytest.mark.parametrize(
+    "order, expected",
+    [
+        ("1", 1),
+        ("2", 2),
+        ("3", 3),
+        ("aromatic", 2),
+    ]
+)
+def test_sketch_bond_count(tmp_path, order, expected):
+    filename = tmp_path / "bond.svg"
+
+    render_svg(
+        filename,
+        ["C", "C"],
+        np.array([[0.0, 0.0], [1.34, 0.0]]),
+        np.zeros(2),
+        [(0, 1, order)],
+        style_name="sketch",
+    )
+
+    root = ET.parse(filename).getroot()
+
+    assert len(root.findall(".//svg:line", NS)) == expected
+
+def test_sketch_double_bond_separation(tmp_path):
+    filename = tmp_path / "bond.svg"
+
+    render_svg(
+        filename,
+        ["C", "C"],
+        np.array([[0.0, 0.0], [1.34, 0.0]]),
+        np.zeros(2),
+        [(0, 1, "2")],
+        style_name="sketch",
+    )
+
+    root = ET.parse(filename).getroot()
+    lines = root.findall(".//svg:line", NS)
+
+    y1 = float(lines[0].attrib["y1"])
+    y2 = float(lines[1].attrib["y1"])
+
+    assert abs(y1 - y2) == pytest.approx(7.5)

@@ -7,6 +7,9 @@ from rdkit import Chem
 
 from .geometry import distance_matrix
 
+import warnings
+
+from rdkit.Chem import rdDetermineBonds
 
 COVALENT_FACTOR = 1.20
 
@@ -134,10 +137,92 @@ def write_connectivity(filename, bonds):
 
     Path(filename).write_text("\n".join(lines) + "\n")
 
-
-def get_connectivity(symbols, coordinates, filename=None):
+def get_connectivity(
+    symbols,
+    coordinates,
+    filename=None,
+    bond_orders=False,
+    charge=0,
+):
     """Obtain explicit or automatic molecular connectivity."""
     if filename is not None:
         return read_connectivity(filename, len(symbols))
 
-    return detect_bonds(symbols, coordinates)
+    bonds = detect_bonds(symbols, coordinates)
+
+    if bond_orders:
+        bonds = determine_bond_orders(
+            symbols,
+            bonds,
+            charge=charge,
+        )
+
+    return bonds
+
+def determine_bond_orders(symbols, bonds, charge=0):
+    """Determine formal bond orders using RDKit."""
+    molecule = Chem.RWMol()
+
+    # Construct atoms in the original XYZ ordering.
+    for symbol in symbols:
+        atom = Chem.Atom(symbol)
+        atom.SetNoImplicit(True)
+        molecule.AddAtom(atom)
+
+    # Construct the molecular connectivity.
+    for i, j, order in bonds:
+        molecule.AddBond(i, j, Chem.BondType.SINGLE)
+
+    molecule = molecule.GetMol()
+
+    try:
+        rdDetermineBonds.DetermineBondOrders(
+            molecule,
+            charge=charge,
+            allowChargedFragments=True,
+            embedChiral=False,
+        )
+
+        Chem.SanitizeMol(molecule)
+
+    except (ValueError, RuntimeError) as error:
+        warnings.warn(
+            f"Bond-order determination failed: {error}. "
+            "Using single bonds.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+        return list(bonds)
+
+    # Translate RDKit bond types into VecMol bond types.
+    bond_types = {
+        Chem.BondType.SINGLE: "1",
+        Chem.BondType.DOUBLE: "2",
+        Chem.BondType.TRIPLE: "3",
+        Chem.BondType.AROMATIC: "aromatic",
+    }
+
+    result = []
+
+    for bond in molecule.GetBonds():
+        i = bond.GetBeginAtomIdx()
+        j = bond.GetEndAtomIdx()
+
+        i, j = sorted((i, j))
+
+        bond_type = bond.GetBondType()
+
+        if bond_type not in bond_types:
+            warnings.warn(
+                f"Unsupported RDKit bond type: {bond_type}. "
+                "Using single bonds.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+
+            return list(bonds)
+
+        result.append((i, j, bond_types[bond_type]))
+
+    return sorted(result)

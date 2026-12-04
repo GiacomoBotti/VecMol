@@ -17,7 +17,6 @@ from .connectivity import (
 
 from .render import render_svg
 
-
 def parse_arguments(argv=None):
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
@@ -40,7 +39,7 @@ def parse_arguments(argv=None):
 
     parser.add_argument(
         "--style",
-        choices=["ball-stick", "flat", "all"],
+        choices=["ball-stick", "flat", "sketch", "all"],
         default="ball-stick",
         help="Molecular representation (default: ball-stick).",
     )
@@ -75,8 +74,14 @@ def parse_arguments(argv=None):
         help="Write molecular connectivity to a file.",
     )
 
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--charge",
+        type=int,
+        default=0,
+        help="Total molecular charge (default: 0).",
+    )
 
+    return parser.parse_args(argv)
 
 def main(argv=None):
     """Generate molecular illustrations."""
@@ -88,13 +93,22 @@ def main(argv=None):
         units=args.units,
     )
 
-    # Determine connectivity before projection.
+    # Determine the requested representations.
+    if args.style == "all":
+        styles = ["ball-stick", "flat", "sketch"]
+    else:
+        styles = [args.style]
+
+    # Determine molecular connectivity.
     bonds = get_connectivity(
         symbols,
         coordinates,
         filename=args.connect,
+        bond_orders="sketch" in styles,
+        charge=args.charge,
     )
 
+    # Export molecular connectivity.
     if args.write_connect is not None:
         filename = args.write_connect
 
@@ -108,12 +122,6 @@ def main(argv=None):
     centered = center_geometry(coordinates)
     rotated = rotate_geometry(centered, args.rotation)
     projected, depth = project_geometry(rotated)
-
-    # Determine output representations.
-    if args.style == "all":
-        styles = ["ball-stick", "flat"]
-    else:
-        styles = [args.style]
 
     # Determine output filename.
     output = args.output
