@@ -1,0 +1,195 @@
+"""SVG rendering of molecular geometries."""
+
+from pathlib import Path
+
+import numpy as np
+import svgwrite
+
+from .styles import atom_radius, atom_color, get_style
+
+
+# Conversion from graphical angstrom units to SVG user units.
+SVG_SCALE = 100.0
+
+
+def drawing_bounds(symbols, projected, style):
+    """Calculate the graphical boundaries of the molecule."""
+    radii = np.array([
+        atom_radius(symbol) for symbol in symbols
+    ])
+
+    padding = style.margin + 0.5 * style.atom_outline_width
+
+    xmin = np.min(projected[:, 0] - radii) - padding
+    xmax = np.max(projected[:, 0] + radii) + padding
+    ymin = np.min(projected[:, 1] - radii) - padding
+    ymax = np.max(projected[:, 1] + radii) + padding
+
+    return xmin, xmax, ymin, ymax
+
+
+def svg_coordinates(projected, bounds):
+    """Transform projected Cartesian coordinates into SVG coordinates."""
+    xmin, xmax, ymin, ymax = bounds
+
+    coordinates = np.empty_like(projected, dtype=float)
+
+    coordinates[:, 0] = projected[:, 0] - xmin
+    coordinates[:, 1] = ymax - projected[:, 1]
+
+    return coordinates * SVG_SCALE
+
+def draw_bond(drawing, symbols, coordinates, bond, style):
+    """Draw a molecular connection."""
+    i, j, order = bond
+
+    bond_width = style.bond_width
+
+    if "H" in (symbols[i], symbols[j]):
+        bond_width = style.hydrogen_bond_width
+
+    attributes = {
+        "stroke": style.bond_color,
+        "stroke_width": bond_width * SVG_SCALE,
+        "stroke_linecap": "round",
+    }
+
+    if order == "dashed":
+        attributes["stroke_dasharray"] = [
+            style.dash_length * SVG_SCALE,
+            style.dash_gap * SVG_SCALE,
+        ]
+
+    elif order == "dotted":
+        attributes["stroke_dasharray"] = [
+            style.dot_length * SVG_SCALE,
+            style.dot_gap * SVG_SCALE,
+        ]
+
+    line = drawing.line(
+        start=tuple(coordinates[i]),
+        end=tuple(coordinates[j]),
+        id=f"bond-{i + 1}-{j + 1}",
+        **attributes,
+    )
+
+    drawing.add(line)
+
+
+def draw_atom(drawing, symbol, position, index, style):
+    """Draw an atomic circle and its optional element label."""
+    x, y = position
+
+    group = drawing.g(
+        id=f"atom-{symbol}{index + 1}"
+    )
+
+    if style.draw_atoms:
+
+        outline_width = style.atom_outline_width
+
+        if symbol == "H":
+            outline_width = style.hydrogen_outline_width
+
+        circle = drawing.circle(
+            center=(x, y),
+            r=atom_radius(symbol) * SVG_SCALE,
+            fill=atom_color(symbol, style),
+            stroke=style.atom_outline,
+            stroke_width=outline_width * SVG_SCALE,
+        )
+
+        group.add(circle)
+
+    if style.draw_labels:
+
+        font_size = style.font_size
+
+        if symbol == "H":
+            font_size *= style.hydrogen_font_scale
+
+        label = drawing.text(
+            symbol,
+            insert=(x, y),
+            text_anchor="middle",
+            dominant_baseline="central",
+            font_family=style.font_family,
+            font_size=font_size * SVG_SCALE,
+            fill=style.font_color,
+        )
+
+        group.add(label)
+
+    drawing.add(group)
+
+
+def render_svg(
+    filename,
+    symbols,
+    projected,
+    depth,
+    bonds,
+    style_name="flat",
+):
+    """Render a projected molecular geometry as an editable SVG."""
+    style = get_style(style_name)
+
+    if style.multiple_bonds:
+        raise NotImplementedError(
+            "Chemical sketch rendering is not implemented yet."
+        )
+
+    natoms = len(symbols)
+
+    projected = np.asarray(projected, dtype=float)
+    depth = np.asarray(depth, dtype=float)
+
+    if natoms == 0:
+        raise ValueError("Cannot render an empty molecule.")
+
+    if projected.shape != (natoms, 2):
+        raise ValueError("Invalid projected coordinates.")
+
+    if depth.shape != (natoms,):
+        raise ValueError("Invalid atomic depths.")
+
+    if not np.all(np.isfinite(projected)):
+        raise ValueError("Non-finite projected coordinates.")
+
+    if not np.all(np.isfinite(depth)):
+        raise ValueError("Non-finite atomic depths.")
+
+    bounds = drawing_bounds(symbols, projected, style)
+
+    xmin, xmax, ymin, ymax = bounds
+
+    width = (xmax - xmin) * SVG_SCALE
+    height = (ymax - ymin) * SVG_SCALE
+
+    coordinates = svg_coordinates(projected, bounds)
+
+    drawing = svgwrite.Drawing(
+        filename=str(filename),
+        size=(f"{width}px", f"{height}px"),
+        profile="full",
+    )
+
+    drawing.viewbox(0, 0, width, height)
+
+    # Draw all bonds before the atoms.
+    for bond in bonds:
+        draw_bond(drawing, symbols, coordinates, bond, style)
+
+    # Draw atoms from back to front.
+    for i in np.argsort(depth, kind="stable"):
+        draw_atom(
+            drawing,
+            symbols[i],
+            coordinates[i],
+            i,
+            style,
+        )
+
+    drawing.save()
+
+    return Path(filename)

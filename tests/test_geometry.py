@@ -1,0 +1,123 @@
+"""Numerical tests for Cartesian geometry operations."""
+
+import numpy as np
+import pytest
+
+from vecmol.geometry import (
+    BOHR_TO_ANGSTROM,
+    read_xyz,
+    center_geometry,
+    rotation_matrix,
+    rotate_geometry,
+    project_geometry,
+    distance_matrix,
+    bond_angle,
+)
+
+
+def test_read_xyz(tmp_path):
+    filename = tmp_path / "water.xyz"
+
+    filename.write_text(
+        "3\n"
+        "Water\n"
+        "O  0.0  0.0  0.0\n"
+        "H  1.0  0.0  0.0\n"
+        "H  0.0  1.0  0.0\n"
+    )
+
+    symbols, coordinates = read_xyz(filename)
+
+    assert symbols == ["O", "H", "H"]
+    assert coordinates.shape == (3, 3)
+    assert coordinates[1, 0] == pytest.approx(1.0)
+
+    _, coordinates = read_xyz(filename, units="bohr")
+
+    assert coordinates[1, 0] == pytest.approx(BOHR_TO_ANGSTROM)
+
+
+def test_center_geometry():
+    coordinates = np.array([
+        [1.0, 2.0, 3.0],
+        [3.0, 4.0, 5.0]
+    ])
+
+    centered = center_geometry(coordinates)
+
+    np.testing.assert_allclose(
+        centered.mean(axis=0), 0.0, atol=1e-12
+    )
+
+
+def test_rotation_matrix():
+    rotation = rotation_matrix([30.0, 45.0, 60.0])
+
+    np.testing.assert_allclose(
+        rotation.T @ rotation, np.eye(3), atol=1e-12
+    )
+
+    assert np.linalg.det(rotation) == pytest.approx(1.0)
+
+
+def test_rotation_90():
+    coordinates = np.array([[1.0, 0.0, 0.0]])
+
+    rotated = rotate_geometry(coordinates, [0.0, 0.0, 90.0])
+
+    np.testing.assert_allclose(
+        rotated, [[0.0, 1.0, 0.0]], atol=1e-12
+    )
+
+
+def test_distance_invariance():
+    coordinates = np.array([
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0]
+    ])
+
+    rotated = rotate_geometry(coordinates, [30.0, 45.0, 60.0])
+
+    np.testing.assert_allclose(
+        distance_matrix(coordinates),
+        distance_matrix(rotated),
+        atol=1e-12
+    )
+
+
+def test_projection():
+    coordinates = np.array([[1.0, 2.0, 3.0]])
+
+    projected, depth = project_geometry(coordinates)
+
+    np.testing.assert_allclose(projected, [[1.0, 2.0]])
+    np.testing.assert_allclose(depth, [3.0])
+
+
+def test_distance_matrix():
+    coordinates = np.array([
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0]
+    ])
+
+    expected = np.array([
+        [0.0, 1.0, 1.0],
+        [1.0, 0.0, np.sqrt(2.0)],
+        [1.0, np.sqrt(2.0), 0.0]
+    ])
+
+    np.testing.assert_allclose(
+        distance_matrix(coordinates), expected
+    )
+
+
+def test_bond_angle():
+    coordinates = np.array([
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0]
+    ])
+
+    assert bond_angle(coordinates, 0, 1, 2) == pytest.approx(90.0)

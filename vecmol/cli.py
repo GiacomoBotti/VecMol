@@ -1,0 +1,148 @@
+"""Command-line interface for VecMol."""
+
+import argparse
+from pathlib import Path
+
+from .geometry import (
+    read_xyz,
+    center_geometry,
+    rotate_geometry,
+    project_geometry,
+)
+
+from .connectivity import (
+    get_connectivity,
+    write_connectivity,
+)
+
+from .render import render_svg
+
+
+def parse_arguments(argv=None):
+    """Parse command-line arguments."""
+    parser = argparse.ArgumentParser(
+        prog="vecmol",
+        description="Generate editable vector molecular illustrations.",
+    )
+
+    parser.add_argument(
+        "geometry",
+        type=Path,
+        help="Input XYZ geometry.",
+    )
+
+    parser.add_argument(
+        "-o", "--output",
+        type=Path,
+        default=None,
+        help="Output SVG filename.",
+    )
+
+    parser.add_argument(
+        "--style",
+        choices=["ball-stick", "flat", "all"],
+        default="ball-stick",
+        help="Molecular representation (default: ball-stick).",
+    )
+
+    parser.add_argument(
+        "-R", "--rotation",
+        nargs=3,
+        type=float,
+        metavar=("RX", "RY", "RZ"),
+        default=[0.0, 0.0, 0.0],
+        help="Cartesian rotation angles in degrees.",
+    )
+
+    parser.add_argument(
+        "--units",
+        choices=["angstrom", "bohr"],
+        default="angstrom",
+        help="Input coordinate units (default: angstrom).",
+    )
+
+    parser.add_argument(
+        "--connect",
+        type=Path,
+        default=None,
+        help="Explicit molecular connectivity file.",
+    )
+
+    parser.add_argument(
+        "--write-connect",
+        type=Path,
+        default=None,
+        help="Write molecular connectivity to a file.",
+    )
+
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    """Generate molecular illustrations."""
+    args = parse_arguments(argv)
+
+    # Read the original Cartesian geometry.
+    symbols, coordinates = read_xyz(
+        args.geometry,
+        units=args.units,
+    )
+
+    # Determine connectivity before projection.
+    bonds = get_connectivity(
+        symbols,
+        coordinates,
+        filename=args.connect,
+    )
+
+    if args.write_connect is not None:
+        filename = args.write_connect
+
+        if filename.parent == Path("."):
+            filename = args.geometry.parent / filename
+
+        write_connectivity(filename, bonds)
+        print(f"Written: {filename}")
+
+    # Center, rotate and project the geometry.
+    centered = center_geometry(coordinates)
+    rotated = rotate_geometry(centered, args.rotation)
+    projected, depth = project_geometry(rotated)
+
+    # Determine output representations.
+    if args.style == "all":
+        styles = ["ball-stick", "flat"]
+    else:
+        styles = [args.style]
+
+    # Determine output filename.
+    output = args.output
+
+    if output is None:
+        output = args.geometry.with_suffix(".svg")
+
+    elif output.parent == Path("."):
+        output = args.geometry.parent / output
+
+    # Generate SVG illustrations.
+    for style in styles:
+
+        if len(styles) > 1:
+            filename = output.with_name(
+                f"{output.stem}_{style}.svg"
+            )
+        else:
+            filename = output
+
+        render_svg(
+            filename,
+            symbols,
+            projected,
+            depth,
+            bonds,
+            style_name=style,
+        )
+
+        print(f"Written: {filename}")
+
+    return 0

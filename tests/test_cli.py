@@ -1,0 +1,178 @@
+"""Integration tests for the VecMol command-line interface."""
+
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from vecmol.cli import main, parse_arguments
+
+
+NS = {"svg": "http://www.w3.org/2000/svg"}
+
+
+@pytest.fixture
+def water_xyz(tmp_path):
+    filename = tmp_path / "water.xyz"
+
+    filename.write_text(
+        "3\n"
+        "Water\n"
+        "O  0.0000  0.0000  0.0000\n"
+        "H  0.7586  0.5043  0.0000\n"
+        "H -0.7586  0.5043  0.0000\n"
+    )
+
+    return filename
+
+
+def test_default_arguments():
+    args = parse_arguments(["water.xyz"])
+
+    assert args.style == "ball-stick"
+    assert args.units == "angstrom"
+    assert args.rotation == [0.0, 0.0, 0.0]
+    assert args.connect is None
+
+
+def test_default_output(water_xyz):
+    assert main([str(water_xyz)]) == 0
+
+    output = water_xyz.with_suffix(".svg")
+
+    assert output.exists()
+
+    root = ET.parse(output).getroot()
+
+    assert len(root.findall(".//svg:circle", NS)) == 3
+    assert len(root.findall(".//svg:line", NS)) == 2
+
+
+def test_custom_output(tmp_path, water_xyz):
+    output = tmp_path / "figure.svg"
+
+    main([
+        str(water_xyz),
+        "-o", str(output),
+    ])
+
+    assert output.exists()
+
+
+def test_flat_style(water_xyz):
+    main([
+        str(water_xyz),
+        "--style", "flat",
+    ])
+
+    root = ET.parse(
+        water_xyz.with_suffix(".svg")
+    ).getroot()
+
+    assert len(root.findall(".//svg:text", NS)) == 3
+
+
+def test_all_styles(tmp_path, water_xyz):
+    main([
+        str(water_xyz),
+        "--style", "all",
+    ])
+
+    assert (tmp_path / "water_flat.svg").exists()
+    assert (tmp_path / "water_ball-stick.svg").exists()
+
+
+def test_write_connectivity(tmp_path, water_xyz):
+    output = tmp_path / "water.bonds"
+
+    main([
+        str(water_xyz),
+        "--write-connect", str(output),
+    ])
+
+    assert output.exists()
+
+    records = [
+        line.split()
+        for line in output.read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+
+    assert records == [
+        ["1", "2", "1"],
+        ["1", "3", "1"],
+    ]
+
+
+def test_explicit_connectivity(tmp_path, water_xyz):
+    connectivity = tmp_path / "water.bonds"
+
+    connectivity.write_text(
+        "1 2 1\n"
+        "1 3 1\n"
+        "2 3 dotted\n"
+    )
+
+    main([
+        str(water_xyz),
+        "--connect", str(connectivity),
+    ])
+
+    root = ET.parse(
+        water_xyz.with_suffix(".svg")
+    ).getroot()
+
+    lines = root.findall(".//svg:line", NS)
+
+    assert len(lines) == 3
+
+    assert "stroke-dasharray" in lines[2].attrib
+
+
+def test_rotation(tmp_path, water_xyz):
+    original = tmp_path / "original.svg"
+    rotated = tmp_path / "rotated.svg"
+
+    main([
+        str(water_xyz),
+        "-o", str(original),
+    ])
+
+    main([
+        str(water_xyz),
+        "-R", "0", "0", "90",
+        "-o", str(rotated),
+    ])
+
+    root1 = ET.parse(original).getroot()
+    root2 = ET.parse(rotated).getroot()
+
+    bounds1 = list(map(float, root1.attrib["viewBox"].replace(",", " ").split()))
+    bounds2 = list(map(float, root2.attrib["viewBox"].replace(",", " ").split()))
+
+    assert bounds1[2] == pytest.approx(bounds2[3])
+    assert bounds1[3] == pytest.approx(bounds2[2])
+
+
+def test_invalid_style():
+    with pytest.raises(SystemExit):
+        parse_arguments([
+            "water.xyz",
+            "--style", "spacefill",
+        ])
+
+def test_relative_connectivity_output(water_xyz):
+    main([
+        str(water_xyz),
+        "--write-connect", "connectivity.bonds",
+    ])
+
+    assert (water_xyz.parent / "connectivity.bonds").exists()
+
+
+def test_relative_svg_output(water_xyz):
+    main([
+        str(water_xyz),
+        "-o", "figure.svg",
+    ])
+
+    assert (water_xyz.parent / "figure.svg").exists()
