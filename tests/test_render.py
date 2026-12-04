@@ -13,6 +13,7 @@ from vecmol.render import (
     label_extent,
     clip_bond,
     bond_offsets,
+    trim_bond,
 )
 
 from vecmol.styles import get_style
@@ -370,3 +371,139 @@ def test_sketch_double_bond_separation(tmp_path):
     y2 = float(lines[1].attrib["y1"])
 
     assert abs(y1 - y2) == pytest.approx(7.5)
+
+def test_ball_stick_depth_order(tmp_path):
+    filename = tmp_path / "depth.svg"
+
+    render_svg(
+        filename,
+        ["C", "O"],
+        np.array([
+            [0.0, 0.0],
+            [1.0, 0.0],
+        ]),
+        np.array([-1.0, 1.0]),
+        [(0, 1, "1")],
+        style_name="ball-stick",
+    )
+
+    root = ET.parse(filename).getroot()
+
+    identifiers = [
+        element.attrib["id"]
+        for element in root
+        if "id" in element.attrib
+    ]
+
+    assert identifiers == [
+        "atom-C1",
+        "bond-1-2-1",
+        "bond-1-2-2",
+        "atom-O2",
+    ]
+
+def test_bond_segment_midpoint(tmp_path):
+    filename = tmp_path / "bond.svg"
+
+    render_svg(
+        filename,
+        ["C", "C"],
+        np.array([
+            [0.0, 0.0],
+            [2.0, 0.0],
+        ]),
+        np.array([-1.0, 1.0]),
+        [(0, 1, "1")],
+        style_name="ball-stick",
+    )
+
+    root = ET.parse(filename).getroot()
+    lines = root.findall(".//svg:line", NS)
+
+    assert len(lines) == 2
+
+    x1 = float(lines[0].attrib["x1"])
+    xm1 = float(lines[0].attrib["x2"])
+
+    xm2 = float(lines[1].attrib["x1"])
+    x2 = float(lines[1].attrib["x2"])
+
+    assert xm1 == pytest.approx(xm2)
+    assert xm1 == pytest.approx(0.5 * (x1 + x2))
+
+def test_trim_bond():
+    clipped = trim_bond(
+        [0.0, 0.0],
+        [2.0, 0.0],
+        0.4,
+        0.2,
+        0.5,
+    )
+
+    np.testing.assert_allclose(
+        clipped,
+        [[0.2, 0.0], [1.9, 0.0]],
+        atol=1e-12,
+    )
+
+
+def test_trim_bond_diagonal():
+    clipped = trim_bond(
+        [0.0, 0.0],
+        [3.0, 4.0],
+        1.0,
+        1.0,
+        0.5,
+    )
+
+    np.testing.assert_allclose(
+        clipped,
+        [[0.3, 0.4], [2.7, 3.6]],
+        atol=1e-12,
+    )
+
+
+def test_trim_overlapping_bond():
+    clipped = trim_bond(
+        [0.0, 0.0],
+        [0.1, 0.0],
+        0.4,
+        0.4,
+        0.5,
+    )
+
+    assert clipped is None
+
+@pytest.mark.parametrize("order", ["dashed", "dotted"])
+def test_noncovalent_bond_trimming(tmp_path, order):
+    filename = tmp_path / "bond.svg"
+
+    render_svg(
+        filename,
+        ["O", "H"],
+        np.array([[0.0, 0.0], [2.0, 0.0]]),
+        np.zeros(2),
+        [(0, 1, order)],
+        style_name="ball-stick",
+    )
+
+    root = ET.parse(filename).getroot()
+
+    line = root.find(".//svg:line", NS)
+    circles = root.findall(".//svg:circle", NS)
+
+    oxygen, hydrogen = circles
+
+    x1 = float(line.attrib["x1"])
+    x2 = float(line.attrib["x2"])
+
+    xo = float(oxygen.attrib["cx"])
+    xh = float(hydrogen.attrib["cx"])
+
+    # Independent reference graphical radii in SVG units.
+    assert x1 - xo == pytest.approx(27.36)
+    assert xh - x2 == pytest.approx(12.0)
+
+    # Preserve a single continuous dash pattern.
+    assert len(root.findall(".//svg:line", NS)) == 1
+    assert "stroke-dasharray" in line.attrib

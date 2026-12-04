@@ -82,6 +82,7 @@ class Style:
     hydrogen_font_scale: float = 0.75
     hydrogen_outline_width: float = 0.025
     hydrogen_bond_width: float = 0.035
+    bond_trim: float = 0.50
 
 BALL_STICK = Style(
     name="ball-stick",

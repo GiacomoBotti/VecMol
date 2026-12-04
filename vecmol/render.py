@@ -51,10 +51,29 @@ def draw_bond(drawing, symbols, coordinates, bond, style):
     """Draw a molecular connection."""
     i, j, order = bond
 
+    start = coordinates[i]
+    end = coordinates[j]
+
     bond_width = style.bond_width
 
     if "H" in (symbols[i], symbols[j]):
         bond_width = style.hydrogen_bond_width
+
+    # Clip noncovalent connections at the atomic boundaries.
+    if style.name == "ball-stick" and order in ("dashed", "dotted"):
+
+        clipped = trim_bond(
+            start,
+            end,
+            atom_radius(symbols[i]) * SVG_SCALE,
+            atom_radius(symbols[j]) * SVG_SCALE,
+            1.0,
+        )
+
+        if clipped is None:
+            return
+
+        start, end = clipped
 
     attributes = {
         "stroke": style.bond_color,
@@ -68,14 +87,13 @@ def draw_bond(drawing, symbols, coordinates, bond, style):
         attributes["stroke_dasharray"] = pattern
 
     line = drawing.line(
-        start=tuple(coordinates[i]),
-        end=tuple(coordinates[j]),
+        start=tuple(start),
+        end=tuple(end),
         id=f"bond-{i + 1}-{j + 1}",
         **attributes,
     )
 
     drawing.add(line)
-
 
 def draw_atom(drawing, symbol, position, index, style):
     """Draw an atomic circle and its optional element label."""
@@ -162,10 +180,8 @@ def render_svg(
     width = (xmax - xmin) * SVG_SCALE
     height = (ymax - ymin) * SVG_SCALE
 
-    # Transform Cartesian coordinates into SVG coordinates.
     coordinates = svg_coordinates(projected, bounds)
 
-    # Initialize the SVG drawing.
     drawing = svgwrite.Drawing(
         filename=str(filename),
         size=(f"{width}px", f"{height}px"),
@@ -174,28 +190,40 @@ def render_svg(
 
     drawing.viewbox(0, 0, width, height)
 
-    # Draw molecular bonds.
-    for bond in bonds:
+    if style_name == "ball-stick":
 
-        if style.multiple_bonds:
-            draw_sketch_bond(
-                drawing, symbols, coordinates, bond, style
-            )
-
-        else:
-            draw_bond(
-                drawing, symbols, coordinates, bond, style
-            )
-
-    # Draw atoms from back to front.
-    for i in np.argsort(depth, kind="stable"):
-        draw_atom(
+        draw_depth_sorted(
             drawing,
-            symbols[i],
-            coordinates[i],
-            i,
+            symbols,
+            coordinates,
+            depth,
+            bonds,
             style,
         )
+
+    else:
+
+        # Preserve the existing flat and sketch renderers.
+        for bond in bonds:
+
+            if style.multiple_bonds:
+                draw_sketch_bond(
+                    drawing, symbols, coordinates, bond, style
+                )
+
+            else:
+                draw_bond(
+                    drawing, symbols, coordinates, bond, style
+                )
+
+        for i in np.argsort(depth, kind="stable"):
+            draw_atom(
+                drawing,
+                symbols[i],
+                coordinates[i],
+                i,
+                style,
+            )
 
     drawing.save()
 
@@ -354,3 +382,136 @@ def dash_pattern(order, style):
         return None
 
     return f"{length * SVG_SCALE:g},{gap * SVG_SCALE:g}"
+
+def draw_bond_segment(
+    drawing, symbols, coordinates, bond, segment, style
+):
+    """Draw one half of a shortened molecular bond."""
+    i, j, order = bond
+
+    clipped = trim_bond(
+        coordinates[i],
+        coordinates[j],
+        atom_radius(symbols[i]) * SVG_SCALE,
+        atom_radius(symbols[j]) * SVG_SCALE,
+        style.bond_trim,
+    )
+
+    if clipped is None:
+        return
+
+    start, end = clipped
+    midpoint = 0.5 * (start + end)
+
+    bond_width = style.bond_width
+
+    if "H" in (symbols[i], symbols[j]):
+        bond_width = style.hydrogen_bond_width
+
+    if segment == 0:
+        end = midpoint
+    else:
+        start = midpoint
+
+    line = drawing.line(
+        start=tuple(start),
+        end=tuple(end),
+        id=f"bond-{i + 1}-{j + 1}-{segment + 1}",
+        stroke=style.bond_color,
+        stroke_width=bond_width * SVG_SCALE,
+        stroke_linecap="round",
+    )
+
+    drawing.add(line)
+
+def draw_depth_sorted(
+    drawing, symbols, coordinates, depth, bonds, style
+):
+    """Draw atoms and bond segments in depth order."""
+    objects = []
+
+    # Register atomic circles.
+    for i, z in enumerate(depth):
+        objects.append((z, "atom", i, None))
+
+    # Register molecular bonds.
+    for bond in bonds:
+        i, j, order = bond
+
+        zi = depth[i]
+        zj = depth[j]
+
+        if order in ("dashed", "dotted"):
+            z = 0.5 * (zi + zj)
+
+            objects.append((z, "bond", bond, None))
+
+        else:
+            z1 = 0.25 * (3.0 * zi + zj)
+            z2 = 0.25 * (zi + 3.0 * zj)
+
+            objects.append((z1, "segment", bond, 0))
+            objects.append((z2, "segment", bond, 1))
+
+    # Draw from back to front.
+    # At equal depth, draw atoms after bonds.
+    objects.sort(
+        key=lambda obj: (obj[0], obj[1] == "atom")
+    )
+
+    for z, kind, item, segment in objects:
+
+        if kind == "atom":
+            i = item
+
+            draw_atom(
+                drawing,
+                symbols[i],
+                coordinates[i],
+                i,
+                style,
+            )
+
+        elif kind == "bond":
+            draw_bond(
+                drawing,
+                symbols,
+                coordinates,
+                item,
+                style,
+            )
+
+        else:
+            draw_bond_segment(
+                drawing,
+                symbols,
+                coordinates,
+                item,
+                segment,
+                style,
+            )
+
+
+def trim_bond(start, end, radius_start, radius_end, factor):
+    """Shorten a projected bond at both atomic centers."""
+    start = np.asarray(start, dtype=float)
+    end = np.asarray(end, dtype=float)
+
+    direction = end - start
+    length = np.linalg.norm(direction)
+
+    if length < 1e-12:
+        return None
+
+    direction /= length
+
+    d1 = factor * radius_start
+    d2 = factor * radius_end
+
+    if d1 + d2 >= length:
+        return None
+
+    return (
+        start + d1 * direction,
+        end - d2 * direction,
+    )

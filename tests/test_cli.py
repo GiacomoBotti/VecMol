@@ -44,7 +44,7 @@ def test_default_output(water_xyz):
     root = ET.parse(output).getroot()
 
     assert len(root.findall(".//svg:circle", NS)) == 3
-    assert len(root.findall(".//svg:line", NS)) == 2
+    assert len(root.findall(".//svg:line", NS)) == 4
 
 
 def test_custom_output(tmp_path, water_xyz):
@@ -124,9 +124,14 @@ def test_explicit_connectivity(tmp_path, water_xyz):
 
     lines = root.findall(".//svg:line", NS)
 
-    assert len(lines) == 3
+    assert len(lines) == 5
 
-    assert "stroke-dasharray" in lines[2].attrib
+    dashed_lines = [
+        line for line in lines
+        if "stroke-dasharray" in line.attrib
+    ]
+
+    assert len(dashed_lines) == 1
 
 
 def test_rotation(tmp_path, water_xyz):
