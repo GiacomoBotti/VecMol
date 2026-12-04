@@ -8,6 +8,8 @@ from .geometry import (
     center_geometry,
     rotate_geometry,
     project_geometry,
+    read_view,
+    apply_view,
 )
 
 from .connectivity import (
@@ -81,6 +83,13 @@ def parse_arguments(argv=None):
         help="Total molecular charge (default: 0).",
     )
 
+    parser.add_argument(
+        "--view",
+        type=Path,
+        default=None,
+        help="PyMOL viewing transformation file.",
+    )
+
     return parser.parse_args(argv)
 
 def main(argv=None):
@@ -118,9 +127,15 @@ def main(argv=None):
         write_connectivity(filename, bonds)
         print(f"Written: {filename}")
 
-    # Center, rotate and project the geometry.
+    # Center and orient the molecular geometry.
     centered = center_geometry(coordinates)
+
+    if args.view is not None:
+        rotation = read_view(args.view)
+        centered = apply_view(centered, rotation)
+
     rotated = rotate_geometry(centered, args.rotation)
+
     projected, depth = project_geometry(rotated)
 
     # Determine output filename.

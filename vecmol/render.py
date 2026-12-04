@@ -62,17 +62,10 @@ def draw_bond(drawing, symbols, coordinates, bond, style):
         "stroke_linecap": "round",
     }
 
-    if order == "dashed":
-        attributes["stroke_dasharray"] = [
-            style.dash_length * SVG_SCALE,
-            style.dash_gap * SVG_SCALE,
-        ]
+    pattern = dash_pattern(order, style)
 
-    elif order == "dotted":
-        attributes["stroke_dasharray"] = [
-            style.dot_length * SVG_SCALE,
-            style.dot_gap * SVG_SCALE,
-        ]
+    if pattern is not None:
+        attributes["stroke_dasharray"] = pattern
 
     line = drawing.line(
         start=tuple(coordinates[i]),
@@ -329,19 +322,13 @@ def draw_sketch_bond(drawing, symbols, coordinates, bond, style):
             "stroke_linecap": "round",
         }
 
-        if order == "dashed" or (
-            order == "aromatic" and k == 1
-        ):
-            attributes["stroke_dasharray"] = [
-                style.dash_length * SVG_SCALE,
-                style.dash_gap * SVG_SCALE,
-            ]
+        if order == "aromatic" and k == 1:
+            pattern = dash_pattern("dashed", style)
+        else:
+            pattern = dash_pattern(order, style)
 
-        elif order == "dotted":
-            attributes["stroke_dasharray"] = [
-                style.dot_length * SVG_SCALE,
-                style.dot_gap * SVG_SCALE,
-            ]
+        if pattern is not None:
+            attributes["stroke_dasharray"] = pattern
 
         line = drawing.line(
             start=tuple(start + displacement),
@@ -352,3 +339,18 @@ def draw_sketch_bond(drawing, symbols, coordinates, bond, style):
         group.add(line)
 
     drawing.add(group)
+
+def dash_pattern(order, style):
+    """Return the SVG dash pattern for a nonstandard bond."""
+    if order == "dashed":
+        length = style.dash_length
+        gap = style.dash_gap
+
+    elif order == "dotted":
+        length = style.dot_length
+        gap = style.dot_gap
+
+    else:
+        return None
+
+    return f"{length * SVG_SCALE:g},{gap * SVG_SCALE:g}"

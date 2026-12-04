@@ -222,3 +222,81 @@ def test_automatic_bond_orders(tmp_path):
     ]
 
     assert ["1", "2", "2"] in records
+
+def test_pymol_view(tmp_path, water_xyz):
+    view_file = tmp_path / "water.view"
+
+    values = [
+         0.0, 1.0, 0.0,
+        -1.0, 0.0, 0.0,
+         0.0, 0.0, 1.0,
+         0.0, 0.0, -10.0,
+         0.0, 0.0, 0.0,
+         5.0, 15.0, -20.0,
+    ]
+
+    view_file.write_text(
+        "\n".join(map(str, values))
+    )
+
+    main([
+        str(water_xyz),
+        "--view", str(view_file),
+        "-o", "view.svg",
+    ])
+
+    main([
+        str(water_xyz),
+        "-R", "0", "0", "90",
+        "-o", "rotation.svg",
+    ])
+
+    root1 = ET.parse(tmp_path / "view.svg").getroot()
+    root2 = ET.parse(tmp_path / "rotation.svg").getroot()
+
+    # Compare the drawing dimensions.
+    bounds1 = list(map(
+        float, root1.attrib["viewBox"].replace(",", " ").split()
+    ))
+
+    bounds2 = list(map(
+        float, root2.attrib["viewBox"].replace(",", " ").split()
+    ))
+
+    assert bounds1 == pytest.approx(bounds2, abs=1e-10, rel=0)
+
+    # Compare the graphical objects.
+    elements1 = list(root1.iter())
+    elements2 = list(root2.iter())
+
+    assert len(elements1) == len(elements2)
+
+    numerical_attributes = {
+        "cx", "cy", "r",
+        "x", "y",
+        "x1", "y1", "x2", "y2",
+        "stroke-width", "font-size",
+    }
+
+    ignored_attributes = {
+        "viewBox", "width", "height",
+    }
+
+    for e1, e2 in zip(elements1, elements2):
+        assert e1.tag == e2.tag
+        assert e1.text == e2.text
+        assert e1.attrib.keys() == e2.attrib.keys()
+
+        for key in e1.attrib:
+
+            if key in ignored_attributes:
+                continue
+
+            if key in numerical_attributes:
+                assert float(e1.attrib[key]) == pytest.approx(
+                    float(e2.attrib[key]),
+                    abs=1e-10,
+                    rel=0,
+                )
+            else:
+                assert e1.attrib[key] == e2.attrib[key]

@@ -12,6 +12,8 @@ from vecmol.geometry import (
     project_geometry,
     distance_matrix,
     bond_angle,
+    read_view,
+    apply_view,
 )
 
 
@@ -121,3 +123,91 @@ def test_bond_angle():
     ])
 
     assert bond_angle(coordinates, 0, 1, 2) == pytest.approx(90.0)
+
+def test_read_view(tmp_path):
+    filename = tmp_path / "molecule.view"
+
+    values = [
+         0.0, 1.0, 0.0,
+        -1.0, 0.0, 0.0,
+         0.0, 0.0, 1.0,
+         0.0, 0.0, -10.0,
+         0.0, 0.0, 0.0,
+         5.0, 15.0, -20.0,
+    ]
+
+    filename.write_text(
+        "# PyMOL viewing transformation\n"
+        + "\n".join(map(str, values))
+        + "\n"
+    )
+
+    expected = np.array([
+        [0.0, 1.0, 0.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+    ])
+
+    np.testing.assert_allclose(
+        read_view(filename), expected
+    )
+
+
+def test_apply_view():
+    coordinates = np.array([
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+    ])
+
+    rotation = np.array([
+        [0.0, 1.0, 0.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+    ])
+
+    expected = np.array([
+        [0.0, 1.0, 0.0],
+        [-1.0, 0.0, 0.0],
+    ])
+
+    np.testing.assert_allclose(
+        apply_view(coordinates, rotation),
+        expected,
+        atol=1e-12,
+    )
+
+
+def test_view_distance_invariance():
+    coordinates = np.array([
+        [1.0, 2.0, 3.0],
+        [4.0, 5.0, 6.0],
+    ])
+
+    rotation = rotation_matrix([30.0, 45.0, 60.0])
+
+    transformed = apply_view(coordinates, rotation)
+
+    np.testing.assert_allclose(
+        distance_matrix(coordinates),
+        distance_matrix(transformed),
+        atol=1e-12,
+    )
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [0.0] * 18,
+        [1.0] * 18,
+        [0.0] * 9,
+    ],
+)
+def test_invalid_view(tmp_path, values):
+    filename = tmp_path / "invalid.view"
+
+    filename.write_text(
+        "\n".join(map(str, values))
+    )
+
+    with pytest.raises(ValueError):
+        read_view(filename)

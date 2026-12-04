@@ -111,3 +111,38 @@ def bond_angle(coordinates, i, j, k):
     cosine = np.dot(v1, v2) / norm
 
     return np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0)))
+
+def read_view(filename):
+    """Read the rotation matrix from a PyMOL view file."""
+    values = np.loadtxt(filename).ravel()
+
+    if values.size != 18:
+        raise ValueError("A PyMOL view must contain 18 values.")
+
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Non-finite PyMOL view parameters.")
+
+    rotation = values[:9].reshape(3, 3)
+
+    if not np.allclose(
+        rotation.T @ rotation,
+        np.eye(3),
+        atol=1e-5,
+        rtol=0.0,
+    ):
+        raise ValueError("Invalid PyMOL rotation matrix.")
+
+    if not np.isclose(
+        np.linalg.det(rotation),
+        1.0,
+        atol=1e-5,
+        rtol=0.0,
+    ):
+        raise ValueError("Invalid PyMOL rotation determinant.")
+
+    return rotation
+
+
+def apply_view(coordinates, rotation):
+    """Apply a PyMOL viewing orientation."""
+    return coordinates @ rotation

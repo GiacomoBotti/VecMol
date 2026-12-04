@@ -174,8 +174,15 @@ def test_depth_order(tmp_path):
     assert groups[1].attrib["id"] == "atom-C1"
 
 
-@pytest.mark.parametrize("order", ["dashed", "dotted"])
-def test_nonstandard_bonds(tmp_path, order):
+@pytest.mark.parametrize("style", ["ball-stick", "flat", "sketch"])
+@pytest.mark.parametrize(
+    "order, expected",
+    [
+        ("dashed", [10.0, 7.0]),
+        ("dotted", [2.0, 7.0]),
+    ]
+)
+def test_nonstandard_bonds(tmp_path, style, order, expected):
     filename = tmp_path / "bond.svg"
 
     render_svg(
@@ -184,13 +191,20 @@ def test_nonstandard_bonds(tmp_path, order):
         np.array([[0.0, 0.0], [2.0, 0.0]]),
         np.zeros(2),
         [(0, 1, order)],
+        style_name=style,
     )
 
     root = ET.parse(filename).getroot()
-
     line = root.find(".//svg:line", NS)
 
-    assert "stroke-dasharray" in line.attrib
+    pattern = line.attrib["stroke-dasharray"]
+
+    values = [
+        float(value)
+        for value in pattern.replace(",", " ").split()
+    ]
+
+    np.testing.assert_allclose(values, expected)
 
 
 def test_multiple_bonds_suppressed(tmp_path):
