@@ -13,6 +13,8 @@ from .annotations import (
     draw_dihedral,
 )
 
+from .styles import MODE_STYLE
+from .geometry import project_geometry
 
 # Conversion from graphical angstrom units to SVG user units.
 SVG_SCALE = 100.0
@@ -629,3 +631,144 @@ def draw_annotations(
                 group.add(element)
 
             drawing.add(group)
+
+def overlay_bounds(symbols, geometries, style):
+    """Calculate common drawing boundaries for mode geometries."""
+    bounds = []
+
+    for geometry in geometries:
+
+        projected, _ = project_geometry(geometry)
+
+        bounds.append(
+            drawing_bounds(symbols, projected, style)
+        )
+
+    bounds = np.asarray(bounds)
+
+    return (
+        np.min(bounds[:, 0]),
+        np.max(bounds[:, 1]),
+        np.min(bounds[:, 2]),
+        np.max(bounds[:, 3]),
+    )
+
+def draw_mode_geometry(
+    drawing, symbols, geometry, bonds,
+    bounds, identifier, opacity, indices=False,
+):
+    """Draw one molecular configuration as an SVG group."""
+    style = get_style("ball-stick")
+
+    projected, depth = project_geometry(geometry)
+
+    coordinates = svg_coordinates(projected, bounds)
+
+    group = drawing.g(
+        id=identifier,
+        opacity=opacity,
+    )
+
+    # Reuse the existing molecular renderer.
+    temporary = svgwrite.Drawing(profile="full")
+
+    draw_depth_sorted(
+        temporary,
+        symbols,
+        coordinates,
+        depth,
+        bonds,
+        style,
+        indices=indices,
+    )
+
+    # Transfer graphical objects into the configuration group.
+    for element in temporary.elements:
+
+        if element.elementname == "defs":
+            continue
+
+        if "id" in element.attribs:
+            element.attribs["id"] = (
+                f"{identifier}-{element.attribs['id']}"
+            )
+
+        group.add(element)
+
+    drawing.add(group)
+
+def render_mode_overlay(
+    filename, symbols, geometries, bonds, indices=False,
+):
+    """Render a normal mode as three superimposed geometries."""
+    style = get_style("ball-stick")
+
+    negative, equilibrium, positive = geometries
+
+    natoms = len(symbols)
+
+    for geometry in geometries:
+
+        if geometry.shape != (natoms, 3):
+            raise ValueError("Invalid mode geometry dimensions.")
+
+        if not np.all(np.isfinite(geometry)):
+            raise ValueError("Non-finite mode geometry.")
+
+    bounds = overlay_bounds(
+        symbols,
+        geometries,
+        style,
+    )
+
+    xmin, xmax, ymin, ymax = bounds
+
+    width = (xmax - xmin) * SVG_SCALE
+    height = (ymax - ymin) * SVG_SCALE
+
+    drawing = svgwrite.Drawing(
+        filename=str(filename),
+        size=(f"{width}px", f"{height}px"),
+        profile="full",
+    )
+
+    drawing.viewbox(0, 0, width, height)
+
+    opacity = MODE_STYLE.displaced_opacity
+
+    # Draw the displaced configurations first.
+    draw_mode_geometry(
+        drawing,
+        symbols,
+        negative,
+        bonds,
+        bounds,
+        "mode-negative",
+        opacity,
+    )
+
+    draw_mode_geometry(
+        drawing,
+        symbols,
+        positive,
+        bonds,
+        bounds,
+        "mode-positive",
+        opacity,
+    )
+
+    # Draw the equilibrium configuration last.
+    draw_mode_geometry(
+        drawing,
+        symbols,
+        equilibrium,
+        bonds,
+        bounds,
+        "mode-equilibrium",
+        1.0,
+        indices=indices,
+    )
+
+    drawing.save()
+
+    return Path(filename)

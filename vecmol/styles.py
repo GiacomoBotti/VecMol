@@ -166,6 +166,13 @@ class AnnotationStyle:
 
     arc_radius: float = 0.400
 
-
-
 ANNOTATION_STYLE = AnnotationStyle()
+
+@dataclass(frozen=True)
+class ModeStyle:
+    """Graphical parameters for normal-mode overlays."""
+
+    displaced_opacity: float = 0.25
+
+
+MODE_STYLE = ModeStyle()
