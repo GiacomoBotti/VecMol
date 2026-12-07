@@ -15,6 +15,9 @@ examples/*_auto.bonds
 # C extensions
 *.so
 
+# Sphinx generated documentation
+docs/_build/
+
 # Distribution / packaging
 .Python
 build/
@@ -230,3 +233,4 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+/log
