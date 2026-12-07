@@ -14,6 +14,7 @@ from vecmol.geometry import (
     bond_angle,
     read_view,
     apply_view,
+    dihedral_angle,
 )
 
 
@@ -211,3 +212,50 @@ def test_invalid_view(tmp_path, values):
 
     with pytest.raises(ValueError):
         read_view(filename)
+
+@pytest.mark.parametrize(
+    "angle",
+    [0.0, 30.0, 60.0, 90.0, 120.0, 180.0, -45.0, -90.0]
+)
+def test_dihedral_angle(angle):
+    theta = np.radians(angle)
+
+    coordinates = np.array([
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, np.cos(theta), np.sin(theta)],
+    ])
+
+    result = dihedral_angle(coordinates, 0, 1, 2, 3)
+
+    assert result == pytest.approx(angle, abs=1e-10)
+
+
+def test_dihedral_rotation_invariance():
+    coordinates = np.array([
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 0.5, 0.5],
+    ])
+
+    rotated = rotate_geometry(
+        coordinates, [30.0, 45.0, 60.0]
+    )
+
+    assert dihedral_angle(
+        rotated, 0, 1, 2, 3
+    ) == pytest.approx(45.0)
+
+
+def test_undefined_dihedral():
+    coordinates = np.array([
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [3.0, 0.0, 0.0],
+    ])
+
+    with pytest.raises(ValueError):
+        dihedral_angle(coordinates, 0, 1, 2, 3)

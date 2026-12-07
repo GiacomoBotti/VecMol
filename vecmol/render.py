@@ -7,6 +7,12 @@ import svgwrite
 
 from .styles import atom_radius, atom_color, get_style
 
+from .annotations import (
+    draw_distance,
+    draw_angle,
+    draw_dihedral,
+)
+
 
 # Conversion from graphical angstrom units to SVG user units.
 SVG_SCALE = 100.0
@@ -95,8 +101,10 @@ def draw_bond(drawing, symbols, coordinates, bond, style):
 
     drawing.add(line)
 
-def draw_atom(drawing, symbol, position, index, style):
-    """Draw an atomic circle and its optional element label."""
+def draw_atom(
+    drawing, symbol, position, index, style, indices=False
+):
+    """Draw an atom and its optional atomic label."""
     x, y = position
 
     group = drawing.g(
@@ -120,21 +128,47 @@ def draw_atom(drawing, symbol, position, index, style):
 
         group.add(circle)
 
-    if style.draw_labels:
+    # Atom indices are restricted to geometric representations.
+    show_index = indices and style.draw_atoms
+
+    if style.draw_labels or show_index:
 
         font_size = style.font_size
 
         if symbol == "H":
             font_size *= style.hydrogen_font_scale
 
+        attributes = {
+            "text_anchor": "middle",
+            "dominant_baseline": "central",
+            "font_family": style.font_family,
+        }
+
+        if show_index:
+            text = str(index + 1)
+            color = style.index_color
+
+            # Reduce the font size for multi-digit indices.
+            if len(text) > 1:
+                font_size *= 2.0 / (len(text) + 1)
+
+            if style.index_outline_width > 0.0:
+                attributes["stroke"] = "#000000"
+                attributes["stroke_width"] = (
+                    style.index_outline_width * SVG_SCALE
+                )
+                attributes["stroke_linejoin"] = "round"
+
+        else:
+            text = symbol
+            color = style.font_color
+
         label = drawing.text(
-            symbol,
+            text,
             insert=(x, y),
-            text_anchor="middle",
-            dominant_baseline="central",
-            font_family=style.font_family,
             font_size=font_size * SVG_SCALE,
-            fill=style.font_color,
+            fill=color,
+            **attributes,
         )
 
         group.add(label)
@@ -148,8 +182,13 @@ def render_svg(
     depth,
     bonds,
     style_name="flat",
+    cartesian=None,
+    indices=False,
+    distances=(),
+    angles=(),
+    dihedrals=(),
 ):
-    """Render a projected molecular geometry as an editable SVG."""
+    """Render a molecular geometry as an editable SVG."""
     style = get_style(style_name)
 
     natoms = len(symbols)
@@ -171,6 +210,24 @@ def render_svg(
 
     if not np.all(np.isfinite(depth)):
         raise ValueError("Non-finite atomic depths.")
+
+    # Validate the Cartesian geometry for annotations.
+    has_annotations = bool(distances or angles or dihedrals)
+
+    if has_annotations:
+
+        if cartesian is None:
+            raise ValueError(
+                "Geometric annotations require Cartesian coordinates."
+            )
+
+        cartesian = np.asarray(cartesian, dtype=float)
+
+        if cartesian.shape != (natoms, 3):
+            raise ValueError("Invalid Cartesian coordinates.")
+
+        if not np.all(np.isfinite(cartesian)):
+            raise ValueError("Non-finite Cartesian coordinates.")
 
     # Calculate drawing dimensions.
     bounds = drawing_bounds(symbols, projected, style)
@@ -199,11 +256,11 @@ def render_svg(
             depth,
             bonds,
             style,
+            indices=indices,
         )
 
     else:
 
-        # Preserve the existing flat and sketch renderers.
         for bond in bonds:
 
             if style.multiple_bonds:
@@ -223,7 +280,20 @@ def render_svg(
                 coordinates[i],
                 i,
                 style,
+                indices=indices,
             )
+
+    # Draw geometric annotations over the molecule.
+    if has_annotations:
+
+        draw_annotations(
+            drawing,
+            cartesian,
+            coordinates,
+            distances=distances,
+            angles=angles,
+            dihedrals=dihedrals,
+        )
 
     drawing.save()
 
@@ -424,17 +494,17 @@ def draw_bond_segment(
 
     drawing.add(line)
 
+
 def draw_depth_sorted(
-    drawing, symbols, coordinates, depth, bonds, style
+    drawing, symbols, coordinates, depth, bonds, style,
+    indices=False,
 ):
     """Draw atoms and bond segments in depth order."""
     objects = []
 
-    # Register atomic circles.
     for i, z in enumerate(depth):
         objects.append((z, "atom", i, None))
 
-    # Register molecular bonds.
     for bond in bonds:
         i, j, order = bond
 
@@ -453,8 +523,6 @@ def draw_depth_sorted(
             objects.append((z1, "segment", bond, 0))
             objects.append((z2, "segment", bond, 1))
 
-    # Draw from back to front.
-    # At equal depth, draw atoms after bonds.
     objects.sort(
         key=lambda obj: (obj[0], obj[1] == "atom")
     )
@@ -470,6 +538,7 @@ def draw_depth_sorted(
                 coordinates[i],
                 i,
                 style,
+                indices=indices,
             )
 
         elif kind == "bond":
@@ -490,7 +559,6 @@ def draw_depth_sorted(
                 segment,
                 style,
             )
-
 
 def trim_bond(start, end, radius_start, radius_end, factor):
     """Shorten a projected bond at both atomic centers."""
@@ -515,3 +583,49 @@ def trim_bond(start, end, radius_start, radius_end, factor):
         start + d1 * direction,
         end - d2 * direction,
     )
+
+def draw_annotations(
+    drawing, cartesian, projected,
+    distances=(), angles=(), dihedrals=(),
+):
+    """Draw geometric annotations over the molecule."""
+    annotation_types = [
+        ("distance", distances, draw_distance),
+        ("angle", angles, draw_angle),
+        ("dihedral", dihedrals, draw_dihedral),
+    ]
+
+    for name, records, function in annotation_types:
+
+        for n, indices in enumerate(records, start=1):
+
+            # Create a temporary drawing for this annotation.
+            temporary = svgwrite.Drawing(profile="full")
+
+            function(
+                temporary,
+                cartesian,
+                projected,
+                indices,
+                SVG_SCALE,
+            )
+
+            group = drawing.g(
+                id=f"annotation-{name}-{n}"
+            )
+
+            for element in temporary.elements:
+
+                if element.elementname == "defs":
+                    continue
+
+                if "id" in element.attribs:
+                    identifier = element.attribs["id"]
+
+                    element.attribs["id"] = (
+                        f"{identifier}-{n}"
+                    )
+
+                group.add(element)
+
+            drawing.add(group)

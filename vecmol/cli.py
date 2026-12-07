@@ -90,6 +90,42 @@ def parse_arguments(argv=None):
         help="PyMOL viewing transformation file.",
     )
 
+    parser.add_argument(
+        "--indices",
+        action="store_true",
+        help="Display atom indices in geometric representations.",
+    )
+
+    parser.add_argument(
+        "--distance",
+        nargs=2,
+        type=int,
+        action="append",
+        default=[],
+        metavar=("I", "J"),
+        help="Annotate an interatomic distance.",
+    )
+
+    parser.add_argument(
+        "--angle",
+        nargs=3,
+        type=int,
+        action="append",
+        default=[],
+        metavar=("I", "J", "K"),
+        help="Annotate a bond angle.",
+    )
+
+    parser.add_argument(
+        "--dihedral",
+        nargs=4,
+        type=int,
+        action="append",
+        default=[],
+        metavar=("I", "J", "K", "L"),
+        help="Annotate a signed dihedral angle.",
+    )
+
     return parser.parse_args(argv)
 
 def main(argv=None):
@@ -164,6 +200,11 @@ def main(argv=None):
             depth,
             bonds,
             style_name=style,
+            cartesian=coordinates,
+            indices=args.indices,
+            distances=args.distance,
+            angles=args.angle,
+            dihedrals=args.dihedral,
         )
 
         print(f"Written: {filename}")

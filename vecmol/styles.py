@@ -84,6 +84,9 @@ class Style:
     hydrogen_bond_width: float = 0.035
     bond_trim: float = 0.50
 
+    index_color: str = "#000000"
+    index_outline_width: float = 0.0
+
 BALL_STICK = Style(
     name="ball-stick",
     draw_atoms=True,
@@ -92,6 +95,8 @@ BALL_STICK = Style(
     multiple_bonds=False,
     atom_outline_width=0.0,
     hydrogen_outline_width=0.010,
+    index_color="#ffffff",
+    index_outline_width=0.008,
 )
 
 
@@ -143,3 +148,24 @@ def atom_color(symbol, style):
         return style.atom_fill
 
     return ATOM_COLORS.get(symbol, DEFAULT_ATOM_COLOR)
+
+@dataclass(frozen=True)
+class AnnotationStyle:
+    """Graphical parameters for molecular annotations."""
+
+    font_family: str = "Helvetica"
+    font_size: float = 0.200
+
+    color: str = "#000000"
+    line_width: float = 0.015
+
+    distance_decimals: int = 2
+    angle_decimals: int = 1
+
+    label_offset: float = 0.150
+
+    arc_radius: float = 0.400
+
+
+
+ANNOTATION_STYLE = AnnotationStyle()

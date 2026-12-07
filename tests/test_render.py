@@ -507,3 +507,125 @@ def test_noncovalent_bond_trimming(tmp_path, order):
     # Preserve a single continuous dash pattern.
     assert len(root.findall(".//svg:line", NS)) == 1
     assert "stroke-dasharray" in line.attrib
+
+@pytest.mark.parametrize(
+    "style, expected",
+    [
+        ("ball-stick", ["1", "2", "3"]),
+        ("flat", ["1", "2", "3"]),
+        ("sketch", ["O", "H", "H"]),
+    ],
+)
+def test_atomic_indices(tmp_path, water, style, expected):
+    filename = tmp_path / "water.svg"
+
+    render_svg(
+        filename,
+        *water,
+        style_name=style,
+        indices=True,
+    )
+
+    root = ET.parse(filename).getroot()
+
+    labels = root.findall(".//svg:text", NS)
+
+    assert [label.text for label in labels] == expected
+
+def test_index_position_and_contour(tmp_path, water):
+    filename = tmp_path / "water.svg"
+
+    render_svg(
+        filename,
+        *water,
+        style_name="ball-stick",
+        indices=True,
+    )
+
+    root = ET.parse(filename).getroot()
+
+    for group in root.findall("svg:g", NS):
+
+        circle = group.find("svg:circle", NS)
+        label = group.find("svg:text", NS)
+
+        assert float(label.attrib["x"]) == pytest.approx(
+            float(circle.attrib["cx"])
+        )
+
+        assert float(label.attrib["y"]) == pytest.approx(
+            float(circle.attrib["cy"])
+        )
+
+        assert label.attrib["fill"] == "#ffffff"
+        assert label.attrib["stroke"] == "#000000"
+
+        assert float(
+            label.attrib["stroke-width"]
+        ) == pytest.approx(0.8)
+
+def test_distance_without_line(tmp_path):
+    filename = tmp_path / "distance.svg"
+
+    render_svg(
+        filename,
+        ["H", "H"],
+        np.array([[0.0, 0.0], [3.0, 0.0]]),
+        np.array([0.0, 4.0]),
+        [],
+        style_name="ball-stick",
+        cartesian=np.array([
+            [0.0, 0.0, 0.0],
+            [3.0, 0.0, 4.0],
+        ]),
+        distances=[[1, 2]],
+    )
+
+    root = ET.parse(filename).getroot()
+
+    labels = root.findall(".//svg:text", NS)
+
+    assert len(labels) == 1
+    assert labels[0].text == "5.00 Å"
+
+    assert root.findall(".//svg:line", NS) == []
+
+def test_repeated_annotations(tmp_path):
+    filename = tmp_path / "distance.svg"
+
+    render_svg(
+        filename,
+        ["H", "H"],
+        np.array([[0.0, 0.0], [2.0, 0.0]]),
+        np.zeros(2),
+        [],
+        cartesian=np.array([
+            [0.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+        ]),
+        distances=[[1, 2], [1, 2]],
+    )
+
+    root = ET.parse(filename).getroot()
+
+    identifiers = [
+        element.attrib["id"]
+        for element in root.iter()
+        if "id" in element.attrib
+    ]
+
+    assert len(identifiers) == len(set(identifiers))
+
+    assert "annotation-distance-1" in identifiers
+    assert "annotation-distance-2" in identifiers
+
+def test_missing_annotation_geometry(tmp_path, water):
+    filename = tmp_path / "water.svg"
+
+    with pytest.raises(ValueError):
+        render_svg(
+            filename,
+            *water,
+            distances=[[1, 2]],
+        )
+

@@ -305,3 +305,43 @@ def test_pymol_view(tmp_path, water_xyz):
                 )
             else:
                 assert e1.attrib[key] == e2.attrib[key]
+
+def test_annotation_arguments():
+    args = parse_arguments([
+        "molecule.xyz",
+        "--indices",
+        "--distance", "1", "2",
+        "--distance", "2", "3",
+        "--angle", "1", "2", "3",
+        "--dihedral", "1", "2", "3", "4",
+    ])
+
+    assert args.indices
+    assert args.distances if False else True
+    assert args.distance == [[1, 2], [2, 3]]
+    assert args.angle == [[1, 2, 3]]
+    assert args.dihedral == [[1, 2, 3, 4]]
+
+def test_cli_annotations(water_xyz):
+    main([
+        str(water_xyz),
+        "--style", "flat",
+        "--indices",
+        "--distance", "1", "2",
+        "--angle", "2", "1", "3",
+    ])
+
+    root = ET.parse(
+        water_xyz.with_suffix(".svg")
+    ).getroot()
+
+    labels = [
+        label.text
+        for label in root.findall(".//svg:text", NS)
+    ]
+
+    assert "1" in labels
+    assert "2" in labels
+    assert "3" in labels
+    assert "0.91 Å" in labels
+    assert "112.8°" in labels

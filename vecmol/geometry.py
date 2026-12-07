@@ -146,3 +146,28 @@ def read_view(filename):
 def apply_view(coordinates, rotation):
     """Apply a PyMOL viewing orientation."""
     return coordinates @ rotation
+
+def dihedral_angle(coordinates, i, j, k, l):
+    """Calculate the signed dihedral angle i-j-k-l in degrees."""
+    b1 = coordinates[j] - coordinates[i]
+    b2 = coordinates[k] - coordinates[j]
+    b3 = coordinates[l] - coordinates[k]
+
+    n1 = np.cross(b1, b2)
+    n2 = np.cross(b2, b3)
+
+    norm1 = np.linalg.norm(n1)
+    norm2 = np.linalg.norm(n2)
+    normb = np.linalg.norm(b2)
+
+    if min(norm1, norm2, normb) < 1e-12:
+        raise ValueError("Undefined dihedral angle.")
+
+    n1 /= norm1
+    n2 /= norm2
+    b2 = b2 / normb
+
+    x = np.dot(n1, n2)
+    y = np.dot(np.cross(n1, n2), b2)
+
+    return np.degrees(np.arctan2(y, x))
