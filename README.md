@@ -1,5 +1,9 @@
 # VecMol
 
+<p align="center">
+  <img src="docs/_static/figures/vecmol_banner.svg" alt="VecMol — Vector molecular graphics" width="100%">
+</p>
+
 [![Tests](https://github.com/GiacomoBotti/VecMol/actions/workflows/tests.yml/badge.svg)](https://github.com/GiacomoBotti/VecMol/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Version](https://img.shields.io/badge/version-0.1.0-blue)
