@@ -1,7 +1,16 @@
 # Byte-compiled / optimized / DLL files
+.pytest_cache/
 __pycache__/
 *.py[codz]
 *$py.class
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Generated molecular illustrations
+examples/*.svg
+examples/*_auto.bonds
 
 # C extensions
 *.so
