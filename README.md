@@ -1,5 +1,10 @@
 # VecMol
 
+[![Tests](https://github.com/GiacomoBotti/VecMol/actions/workflows/tests.yml/badge.svg)](https://github.com/GiacomoBotti/VecMol/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Version](https://img.shields.io/badge/version-0.1.0-blue)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **Vector molecular illustrations for computational chemistry**
 
 VecMol is a lightweight Python program for generating editable molecular illustrations in Scalable Vector Graphics (SVG) format from Cartesian geometries. It is designed for the preparation of scientific figures, manuscripts and presentations.
@@ -532,4 +537,8 @@ These choices keep the implementation lightweight and the resulting molecular il
 
 ## License
 
-License information will be provided before the public release.
+VecMol is distributed under the MIT License. See [LICENSE](LICENSE) for details.
+
+## Citation
+
+If you use VecMol in your research, please cite this software using the citation information provided in [CITATION.cff](CITATION.cff).

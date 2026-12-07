@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use VecMol in your research, please cite this software."
+title: "VecMol: Vector molecular illustrations for computational chemistry"
+type: software
+
+authors:
+  - family-names: Botti
+    given-names: Giacomo
+    affiliation: University of South Carolina
+    orcid: 0000-0003-3759-9072
+
+version: "0.1.0"
+date-released: 2026-12-07
+license: MIT
+
+repository-code: "https://github.com/GiacomoBotti/VecMol"
+url: "https://github.com/GiacomoBotti/VecMol"
+
+abstract: >
+  VecMol is a lightweight Python program for generating editable
+  molecular illustrations in SVG format from Cartesian geometries.
+  It supports ball-and-stick, flat and chemical sketch representations,
+  automatic molecular connectivity and bond-order determination,
+  PyMOL interoperability, geometric annotations and normal-mode
+  visualization through superimposed molecular configurations.
+
+keywords:
+  - computational chemistry
+  - theoretical chemistry
+  - molecular visualization
+  - vector graphics
+  - scientific illustrations
+  - normal modes
+  - molecular geometry
+  - Python
