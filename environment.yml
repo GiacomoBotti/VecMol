@@ -1,0 +1,12 @@
+name: vecmol
+
+channels:
+  - conda-forge
+
+dependencies:
+  - python=3.11
+  - numpy
+  - rdkit
+  - svgwrite
+  - pytest
+  - pip
